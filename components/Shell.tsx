@@ -25,6 +25,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const trail = useRef<string[]>([]);
   const wasHome = useRef<boolean | null>(null);
   const pressed = useRef(0);
+  const toTop = useRef(false);
 
   // every link inside the site: the words fade out first, then the page changes
   useEffect(() => {
@@ -42,6 +43,7 @@ export function Shell({ children }: { children: ReactNode }) {
         scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" });
         return;
       }
+      toTop.current = true;
       if (calm()) return router.push(to);
       document.body.classList.add("leaving");
       if ((url.pathname === "/") !== (location.pathname === "/")) document.body.classList.add("swap");
@@ -56,6 +58,10 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [router]);
 
   useEffect(() => {
+    // a page opened by a link starts at its top; Back keeps its place
+    if (toTop.current) scrollTo({ top: 0, behavior: "instant" });
+    toTop.current = false;
+
     // remember the way here, so Back knows whether there is a page to go back to
     const t = trail.current;
     if (t[t.length - 2] === path) t.pop();

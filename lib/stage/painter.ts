@@ -14,10 +14,23 @@ type Slot = (typeof SLOTS)[number];
 const GREY: Slot[] = ["Y", "X"];
 const SOFT: Slot[] = ["Y", "O", "X"];
 
+/**
+ * The drawing code in three versions, smallest first, so the first view is up quickly:
+ * calm is the Earth with small rings, flight adds the shock, and land adds the fog and the factory.
+ */
+const VERSIONS = { calm: "", flight: "SHOCK WALL", land: "SHOCK SHOT AIR" };
+export type Version = keyof typeof VERSIONS;
+type Uniforms = Record<UniformName, WebGLUniformLocation | null>;
+
 export type Painter = {
   gl: WebGLRenderingContext;
-  u: Record<UniformName, WebGLUniformLocation | null>;
+  /** Starts using a version. Null while the graphics card is still preparing it. */
+  pick: (v: Version) => Uniforms | null;
+  /** Prepares the other two versions in the background. */
+  prepareRest: () => void;
   has: Set<Slot>;
+  /** True on machines that draw without a graphics card, or with a very slow one. */
+  weak: boolean;
   /** True once the light set is in and the Earth can be drawn. */
   ready: () => boolean;
   load: (phone: boolean) => void;
@@ -52,49 +65,77 @@ async function picture(name: string): Promise<ImageBitmap | HTMLImageElement> {
   return img;
 }
 
+/** Some browsers do not say so when there is no graphics card, but the name gives it away. */
+function drawnBySoftware(gl: WebGLRenderingContext) {
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  const name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+  return /swiftshader|llvmpipe|software|basic render/i.test(name);
+}
+
 export function createPainter(canvas: HTMLCanvasElement): Painter | null {
-  const gl2 = canvas.getContext("webgl2", { antialias: false }) as WebGLRenderingContext | null;
-  const gl = gl2 ?? canvas.getContext("webgl", { antialias: false });
+  const open = (kind: string, failIfMajorPerformanceCaveat: boolean) =>
+    canvas.getContext(kind, { antialias: false, failIfMajorPerformanceCaveat }) as WebGLRenderingContext | null;
+  const strong2 = open("webgl2", true);
+  const strong = strong2 ?? open("webgl", true);
+  const gl2 = strong ? strong2 : open("webgl2", false);
+  const gl = strong ?? gl2 ?? open("webgl", false);
   if (!gl) return null;
 
-  const program = gl.createProgram();
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-    const s = gl.createShader(type);
-    if (!s) return null;
-    gl.shaderSource(s, source);
-    gl.compileShader(s);
-    gl.attachShader(program, s);
-  }
-  gl.linkProgram(program);
-
-  const u = {} as Painter["u"];
   const has = new Set<Slot>();
   const textures = new Map<Slot, WebGLTexture>();
   let stopped = false;
   let started = false;
-  let linked = false;
 
   // Let the card compile on its own time where it can, so the page stays quick.
   const parallel = gl.getExtension("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number } | null;
 
-  function finish(): boolean {
-    if (linked) return true;
-    if (!gl || (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR))) return false;
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.error(gl.getProgramInfoLog(program));
-      stopped = true;
-      return false;
+  type Build = { program: WebGLProgram; u: Uniforms | null };
+  const builds: Partial<Record<Version, Build>> = {};
+  let current: Version | null = null;
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  function prepare(v: Version) {
+    if (!gl || builds[v]) return;
+    const program = gl.createProgram();
+    const flags = VERSIONS[v].split(" ").filter(Boolean).map((f) => `#define ${f}\n`).join("");
+    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, flags + FRAGMENT]] as const) {
+      const s = gl.createShader(type);
+      if (!s) return;
+      gl.shaderSource(s, source);
+      gl.compileShader(s);
+      gl.attachShader(program, s);
     }
-    gl.useProgram(program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(program, "p");
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    for (const k of UNIFORMS) u[k] = gl.getUniformLocation(program, k);
-    SLOTS.forEach((k, i) => gl.uniform1i(u[k], i));
-    linked = true;
-    return true;
+    gl.bindAttribLocation(program, 0, "p");
+    gl.linkProgram(program);
+    builds[v] = { program, u: null };
+  }
+
+  function pick(v: Version): Uniforms | null {
+    const b = builds[v];
+    if (!gl || !b || stopped) return null;
+    if (!b.u) {
+      if (parallel && !gl.getProgramParameter(b.program, parallel.COMPLETION_STATUS_KHR)) return null;
+      if (!gl.getProgramParameter(b.program, gl.LINK_STATUS)) {
+        console.error(gl.getProgramInfoLog(b.program));
+        stopped = true;
+        return null;
+      }
+      const u = {} as Uniforms;
+      for (const k of UNIFORMS) u[k] = gl.getUniformLocation(b.program, k);
+      gl.useProgram(b.program);
+      SLOTS.forEach((k, i) => gl.uniform1i(u[k], i));
+      current = v;
+      b.u = u;
+    }
+    if (current !== v) {
+      gl.useProgram(b.program);
+      current = v;
+    }
+    return b.u;
   }
 
   SLOTS.forEach((k, i) => {
@@ -158,6 +199,7 @@ export function createPainter(canvas: HTMLCanvasElement): Painter | null {
   async function load(phone: boolean) {
     if (started) return;
     started = true;
+    prepare("calm");
     await Promise.all(FIRST.map(async ([slot, name]) => put(slot, await picture(name)))).catch(() => undefined);
     for (const [slot, name] of phone ? FULL_PHONE : FULL) {
       if (stopped) return;
@@ -173,9 +215,14 @@ export function createPainter(canvas: HTMLCanvasElement): Painter | null {
 
   return {
     gl,
-    u,
+    pick,
+    prepareRest: () => {
+      prepare("flight");
+      prepare("land");
+    },
     has,
-    ready: () => !stopped && FIRST.every(([s]) => has.has(s)) && finish(),
+    weak: !strong || drawnBySoftware(gl),
+    ready: () => !stopped && FIRST.every(([s]) => has.has(s)) && pick("calm") !== null,
     load: (phone) => void load(phone),
     stop: () => {
       stopped = true;

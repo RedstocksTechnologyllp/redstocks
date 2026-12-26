@@ -50,13 +50,17 @@ export type Stage = {
   destroy: () => void;
 };
 
-export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement): Stage | null {
+/** onFirst runs when the moving Earth is on screen and can take over from the still picture. */
+export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement, onFirst: () => void): Stage | null {
   const ctx = overlay.getContext("2d");
   if (!ctx) return null;
   const x: CanvasRenderingContext2D = ctx;
   const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
   const painter = createPainter(earth);
-  if (!painter) earth.style.background = "#05080d url(/map/plant_m.webp) center/cover";
+  if (!painter) {
+    earth.style.background = "#05080d url(/map/plant_m.webp) center/cover";
+    onFirst();
+  }
 
   let W = 1;
   let H = 1;
@@ -70,7 +74,10 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
   let my = 0;
   let tx = 0;
   let ty = 0;
-  let quality = 1;
+  const weak = painter?.weak ?? false;
+  let quality = weak ? 0.4 : 1;
+  let lastView = "";
+  let behind: number | null = null;
   let slow = 0;
   let leftTop = false;
   let reading = true;
@@ -193,7 +200,7 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     return s - 0.95;
   }
 
-  function look(p: number, intro: number) {
+  function look(p: number) {
     const go = p < 4.85 ? step(0, 0.85, p) : 0;
     FX = mix(HOME[0], company[0], go);
     FY = mix(mapY(HOME[1]), mapY(company[1]), go);
@@ -204,10 +211,10 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     const at = K.map((k) => k[0]);
     const c = (j: number) => curve(at, K.map((k) => k[j]), p);
     const zoom = Math.exp(curve(at, K.map((k) => Math.log(k[1])), p));
-    cam.z = zoom * (1 - 0.07 * intro) * (1 + breath * 0.004 * Math.sin(now * 0.23));
+    cam.z = zoom * (1 + breath * 0.004 * Math.sin(now * 0.23));
     cam.x = (c(2) + (reading && !phone ? 0.24 : 0)) * W - mx * 10;
-    cam.y = c(3) * H + intro * H * 0.02;
-    cam.h = c(5) + mx * 0.03 + breath * 0.006 * Math.sin(now * 0.19) - intro * 0.05;
+    cam.y = c(3) * H;
+    cam.h = c(5) + mx * 0.03 + breath * 0.006 * Math.sin(now * 0.19);
     cam.cp = Math.cos(c(4) - my * 0.035 + breath * 0.006 * Math.sin(now * 0.31));
     cam.dd = (H * 1.2) / cam.z;
     cam.far = K[0][1];
@@ -262,8 +269,7 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
   // ---------- drawing ----------
   function drawEarth(p: number, T: number, dt: number) {
     if (!painter || !painter.ready()) return false;
-    const { gl, u, has } = painter;
-    if (!born) born = now;
+    const { gl, has } = painter;
     // pictures that arrive later fade in rather than pop
     nearIn = Math.min(1, nearIn + (has.has("N") ? dt * 1.4 : 0));
     lightsIn = Math.min(1, lightsIn + (has.has("X") ? dt * 1.4 : 0));
@@ -286,6 +292,13 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     // day at the top, dusk on the way, night at the factory, evening at the end
     const sun = p < 3 ? mix(0.5, -0.3, step(0.12, 0.95, p)) : mix(-0.3, 0.3, step(4.85, 5.4, p));
 
+    const u =
+      (factory > 0 || haze > 0 ? painter.pick("land") : strength[0] > 0 ? painter.pick("flight") : null) ??
+      painter.pick("calm");
+    if (!u) return false;
+    const isFirst = !born;
+    if (isFirst) born = now;
+
     gl.viewport(0, 0, earth.width, earth.height);
     gl.uniform2f(u.F, mix(0.9, 1.05, step(0.3, 1, p)), 1);
     gl.uniform1f(u.E, factory);
@@ -297,7 +310,7 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     gl.uniform4f(u.K, cam.cp, Math.cos(cam.h), Math.sin(cam.h), haze);
     gl.uniform4fv(u.S, new Float32Array(rings));
     gl.uniform4fv(u.Z, strength);
-    gl.uniform1f(u.L, step(0.85, 1.15, p) * step(17, 9, distance - front(p)));
+    gl.uniform1f(u.L, step(0.85, 1.15, p) * (1 - step(1.85, 2, p)) * step(17, 9, distance - front(p)));
     gl.uniform4f(u.I, FX, FY, Math.sin(L0), Math.cos(L0));
     gl.uniform3fv(u.H, local(companyV));
     gl.uniform2f(u.U, source[0] - FX, mapY(source[1]) - FY);
@@ -307,6 +320,10 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     gl.uniform1f(u.A, 0);
     gl.uniform1f(u.Q, step(1.3, 3, cam.z / cam.far) * Math.min(nearIn, lightsIn));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (isFirst) {
+      onFirst();
+      painter.prepareRest();
+    }
 
     drawMarks(p, factory, haze);
     return true;
@@ -443,10 +460,26 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     movePin(h.away, show ? project(companyV) : null, step(1.6, 1.8, p) * fade, phone ? 34 : 44);
   }
 
+  /**
+   * A visitor who scrolls very fast can reach the factory before it is ready to draw.
+   * The camera then waits in the air, and flies the rest of the way when it is.
+   */
+  function waitForLanding(p: number, dt: number): number {
+    const inside = p > 2 && p < 5.3;
+    if (!inside) behind = null;
+    else if (painter && !painter.pick("land")) behind = 2;
+    else if (behind !== null) {
+      behind = calm ? p : Math.min(p, behind + dt * 1.6);
+      if (behind >= p) behind = null;
+    }
+    return behind ?? p;
+  }
+
   function frame(ms: number) {
     raf = requestAnimationFrame(frame);
     now = ms / 1000;
-    const dt = clamp(now - last || 0.016, 0.001, 0.05);
+    const passed = now - last || 0.016;
+    const dt = clamp(passed, 0.001, 0.05);
     last = now;
 
     if (home) {
@@ -475,26 +508,28 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     my += (ty - my) * Math.min(1, dt * 3);
 
     const p = reading ? 5.6 : held(sp);
-    const intro = calm || !born ? 0 : Math.pow(1 - clamp(now - born, 0, 3.2) / 3.2, 3);
-    look(p, intro);
+    const q = waitForLanding(p, dt);
+    look(q);
+    if (weak) {
+      // no graphics card: the still picture stays until the first scroll, then draw only what changes
+      if (!reading && !born && scrollY < 4) return;
+      painter?.load(true);
+      if (home) moveWords(home, p);
+      const view = [q.toFixed(3), reading, painter?.has.size, painter?.ready(), W, H].join();
+      if (view === lastView) return;
+      lastView = view;
+    }
     x.setTransform(D, 0, 0, D, 0, 0);
     x.clearRect(0, 0, W, H);
-    const drawn = drawEarth(p, calm ? 20 : now % 600, dt);
+    const drawn = drawEarth(q, calm ? 20 : now % 600, dt);
 
-    // the first picture comes up out of the dark
-    const dark = painter ? (drawn ? (calm ? 0 : 1 - (now - born) / 1.2) : 1) : 0;
-    if (dark > 0) {
-      x.globalAlpha = clamp(dark);
-      x.fillStyle = "#070d13";
-      x.fillRect(0, 0, W, H);
-      x.globalAlpha = 1;
-    }
-    drawShade(p);
+    drawShade(q);
     if (home) moveWords(home, p);
 
     // slower machines get a softer picture instead of a jerky one
-    if (dt > 0.034 && !document.hidden && drawn && now - born > 2) {
-      if (++slow > 40 && quality > 0.5) {
+    if (passed > 0.034 && passed < 1 && !document.hidden && drawn && now - born > 1) {
+      slow += Math.min(10, Math.round(passed / 0.034));
+      if (slow > 40 && quality > 0.3) {
         quality *= 0.75;
         size();
         slow = 0;
@@ -512,7 +547,7 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
 
   pick();
   size();
-  painter?.load(phone);
+  if (!weak) painter?.load(phone);
   addEventListener("pointermove", onPointer, { passive: true });
   addEventListener("resize", size);
   raf = requestAnimationFrame(frame);

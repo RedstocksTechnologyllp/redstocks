@@ -1,4 +1,4 @@
-import type { Stage } from "./stage";
+import { type Stage, createStage } from "./stage";
 
 /* The one Earth on the site. The backdrop starts it, and the home page takes hold of it when it is ready. */
 let give: (s: Stage | null) => void;
@@ -8,9 +8,8 @@ export const stageReady = new Promise<Stage | null>((r) => {
   give = r;
 });
 
-export async function startStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement) {
+export function startStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement, onFirst: () => void) {
   if (started) return;
   started = true;
-  const { createStage } = await import("./stage");
-  give(createStage(earth, overlay));
+  give(createStage(earth, overlay, onFirst));
 }

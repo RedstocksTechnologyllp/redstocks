@@ -1,4 +1,8 @@
-/* The Earth, the shock front and the factory photograph, drawn on the graphics card. */
+/*
+  The Earth, the shock front and the factory photograph, drawn on the graphics card.
+  Preparing all of it at once takes many seconds on some laptops, so it is cut into parts
+  (SHOT, AIR, WALL, SHOCK) and painter.ts builds three smaller versions from them.
+*/
 export const VERTEX = `attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
 
 export const FRAGMENT = `precision highp float;
@@ -26,6 +30,8 @@ float fb(vec2 p){
 float a=.5,s=0.;
 for(int i=0;i<4;i++){s+=a*n2(p);p=mat2(1.6,1.2,-1.2,1.6)*p;a*=.5;}
 return s;}
+
+#ifdef SHOT
 vec3 plume(vec3 c,vec2 u,vec2 a,vec2 b,float r0,float r1,float sp){
 vec2 ab=b-a;
 float t=clamp(dot(u-a,ab)/dot(ab,ab),0.,1.),dd=length((u-a-ab*t)*vec2(1.5,1.)),r=mix(r0,r1,t),m=smoothstep(r,r*.45,dd)*smoothstep(.02,.16,t);
@@ -60,6 +66,11 @@ c=mix(c,vec3(.075,.085,.105)+vec3(.60,.52,.42)*gw*(.45+.8*rl)+c*.35,clamp(wl*bod
 c=pow(c,vec3(1.04))*vec3(1.02,1.,.96);
 float e=smoothstep(0.,.17,u.x)*smoothstep(1.,.83,u.x)*smoothstep(1.,.8,u.y)*smoothstep(-.02,.16,u.y);
 return mix(vec3(.018,.026,.043),c,e);}
+#else
+vec3 shot(vec2 s){return vec3(0.);}
+#endif
+
+#ifdef AIR
 vec3 air(vec3 o,vec2 s){
 float cz=K.w;
 if(cz<=0.)return o;
@@ -71,11 +82,16 @@ float dn=dot(f1+f2,vec3(.33))*2.1+(fb(c*3.+T*.02+W*1.4)-.47)*.55,al=smoothstep(1
 al=mix(al,1.,smoothstep(.85,1.,cz));
 vec3 f=a*.82+f1*.24+f2*.06;f*=.62+.75*dot(f,vec3(.33));f=mix(vec3(.018,.026,.043),f*vec3(.92,.95,1.02),smoothstep(-.35,.5,dn+.2));
 return mix(o,f,al);}
+#else
+vec3 air(vec3 o,vec2 s){return o;}
+#endif
 // how far round from the line to the company: the front is strongest along it
 float fan(vec3 p,vec3 a){
 vec3 t=normalize(p-a*dot(p,a)),h=normalize(H-a*dot(H,a));
 return mix(1.,smoothstep(.2,.96,dot(t,h)),smoothstep(3.,9.,S[0].w));}
 // the front stands up in the air: a thin curtain, brightest where we look along it
+
+#ifdef WALL
 float wall(vec3 ro,vec3 d,float tm){
 if(Z.x<=0.||L<=0.)return 0.;
 vec3 a=S[0].xyz,o=ro/57.2958;
@@ -94,6 +110,9 @@ vec3 n=normalize(a*pa-c2*p),h=normalize(H-a*dot(H,a)),tp=normalize(p-a*pa);
 float ph=atan(dot(tp,cross(a,h)),dot(tp,h))*S[0].w,k=fan(p/length(p),a);
 float bl=.45+.95*fb(vec2(ph*.55,al*.8-T*.05)),tp2=.32+.40*n2(vec2(ph*.35+4.,T*.05));v+=k*bl*exp(-al/tp2)*min(1./max(abs(dot(n,d)),.16),4.5)*smoothstep(0.,.06,al+.03);}
 return v*Z.x*L*sf;}
+#else
+float wall(vec3 ro,vec3 d,float tm){return 0.;}
+#endif
 void fin(vec3 o,vec2 s){
 if(E>0.&&K.w<1.)o=mix(o,shot(s),E);
 o=air(o,s);
@@ -169,6 +188,8 @@ vec3 o=mix(wa,ld,L);
 vec3 fire=vec3(0.);
 float hush=0.,lit=1.;
 float fp=tt*dl/f/max(mu,.07);
+
+#ifdef SHOCK
 if(Z.x>0.){
 float ed=ed0,a=Z.x*cr0,wd=max(.045,fp*.85),bk=.35+1.15*fb(g*1.5+vec2(T*.03,0.)),fl=smoothstep(.4,.62,n2(g*5.+floor(T*10.)*3.7)),p0=smoothstep(-.05,.12,ed),nw=p0*exp(-max(ed,0.)/1.2),tex=mix(.75+sl*2.4,.5+lu*2.2,L);
 // a hard leading edge with a soft back, then a train of weaker waves
@@ -179,6 +200,7 @@ lit*=1.-a*nw*(.10+.7*fl);
 lit+=a*exp(-pow(ed/(wd*2.+.10),2.))*1.7;
 float far=min(1.,.09/wd+.42);
 fire+=a*(lead*bk*far*(.20+.55*tex)*vec3(.95,.93,.90)+tn*bk*(.05+.30*tex)*vec3(.72,.78,.90)+tr*(.05+sh*.13)*tex*vec3(.40,.33,.28)+exp(-abs(ed)/(wd*6.+.12))*(.03+.16*tex)*vec3(.70,.70,.76));}
+#endif
 for(int i=1;i<4;i++){
 float zw=i==1?Z.y:i==2?Z.z:Z.w;
 if(zw<=0.)continue;
