@@ -1,36 +1,59 @@
-# RedStocks - Personal Landing Page Project
+# redstockstechnology.com
 
-This repository contains the source code for a personal portfolio project: a modern and secure landing page for "RedStocks," a conceptual quantitative investment firm.
+The website of Redstocks Technology LLP. Next.js, TypeScript and Tailwind, hosted on Vercel. Every page is ready made at build time.
 
-This is a static website built with vanilla HTML, CSS, and JavaScript. The project showcases a clean professional design, strong security practices, and a great user experience, making it an excellent portfolio piece.
+## Run it
 
+```
+npm install
+npm run dev
+```
+
+Before publishing:
+
+```
+npm run build
+npm run lint
+npm run typecheck
+npm run lint:copy
+```
+
+`lint:copy` reads the built pages and checks the words against the house rules (no dashes, no hype, no advice).
+
+## Add an article
+
+Put one file in `content/research`, such as `steel_prices.mdx`. Join words in the file name with `_`. The file name becomes the address.
+
+```
 ---
-
-### Key Features
-
-* **Fully Responsive Design**: Adapts seamlessly to all screen sizes, from mobile devices to desktops.
-* **Security-First Approach**: Implemented with a strong Content Security Policy (CSP), security headers, and SRI checks on external libraries.
-* **Static & Lightweight**: No backend required, ensuring fast load times and easy, secure hosting on platforms like GitHub Pages.
-* **Functional Contact Form**: Integrated with Formspree for reliable and secure handling of form submissions.
-* **Clean Codebase**: Uses vanilla technologies with no external frameworks for maximum simplicity and performance.
-
+title: "The title"
+date: "2026-12-27"
+authors: "Name"
+summary: "One line for the list."
 ---
+The first paragraph.
 
-### Technology Stack
+## A heading
 
-* HTML5
-* CSS3 (with CSS Variables)
-* Vanilla JavaScript
-* [Formspree](https://formspree.io/) (for the contact form)
-* [Font Awesome](https://fontawesome.com/) (for icons)
-* [Google Fonts](https://fonts.google.com/) (for typography)
+* A list item
 
----
+> A quote
 
-## Getting Started
+<Bars data="Steel 4.1 | Gas 5" />
 
-To get this project running on your own, follow these steps.
+Source: [Name of the source](https://example.com)
+```
 
-### 1. Clone the Repository
-```sh
-git clone [https://github.com/your-username/redstocks.git](https://github.com/your-username/redstocks.git)
+Newest articles come first. Add `early: true` to place one under "Where we started".
+
+## Where things are
+
+* `components/Home.tsx`: the words of the home page
+* `lib/stage/stage.ts`: the moving Earth. Timings and places are at the top
+* `lib/stage/shader.ts`: how the Earth, the shock and the factory are drawn
+* `public/map`: the pictures. They are cached for a year, so give a changed picture a new name
+* `components/ContactForms.tsx`: the two forms. They send only from the real domain
+
+## Pictures
+
+Factory photograph by Cinq1 on Unsplash. Fog filmed by Kelly on Pexels. Map pictures from NASA and Terrain Tiles.
