@@ -940,9 +940,6 @@ p {
     font-size: 16px;
     line-height: 1.42;
   }
-  .home section:last-child {
-    padding-bottom: 20px;
-  }
   .num {
     font-size: 92px;
   }
