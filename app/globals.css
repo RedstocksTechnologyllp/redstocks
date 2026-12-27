@@ -406,31 +406,32 @@ p {
 .foot a:hover {
   color: var(--text);
 }
+/* the sign that says keep scrolling */
 .cue {
   position: fixed;
   z-index: 4;
   right: var(--side);
-  bottom: clamp(28px, 6vh, 60px);
-  width: 1px;
-  height: 64px;
-  background: #ffffff2e;
-  overflow: hidden;
-  pointer-events: none;
+  bottom: clamp(24px, 5vh, 52px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--text);
+  text-shadow: 0 0 12px #04080c;
+  cursor: pointer;
 }
-.cue::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--text);
-  animation: cue 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+.cue svg {
+  animation: cue 2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
 @keyframes cue {
-  0% {
-    transform: translateY(-100%);
-  }
-  60%,
+  0%,
   100% {
-    transform: translateY(100%);
+    transform: translateY(-3px);
+  }
+  50% {
+    transform: translateY(5px);
   }
 }
 
@@ -853,6 +854,16 @@ p {
 
 /* ---------- smaller screens ---------- */
 @media (max-width: 959px) {
+  /* the Scroll sign sits in the middle, under the words */
+  .cue {
+    right: auto;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+  }
+  .home section:not(:last-child) {
+    padding-bottom: 64px;
+  }
   .home :is(.land, .act) {
     justify-content: flex-end;
   }
@@ -880,9 +891,6 @@ p {
     margin-top: 8px;
     height: 28px;
     gap: 1px;
-  }
-  .cue {
-    display: none;
   }
 }
 @media (max-width: 760px) {
@@ -932,7 +940,7 @@ p {
     font-size: 16px;
     line-height: 1.42;
   }
-  .home section {
+  .home section:last-child {
     padding-bottom: 20px;
   }
   .num {

@@ -47,6 +47,8 @@ export type Stage = {
   /** Sits the Earth still behind a page of text, or gives it back to the scroll. */
   setReading: (on: boolean) => void;
   attachHome: (root: HTMLElement) => () => void;
+  /** Scrolls the home page on to its next scene. */
+  next: () => void;
   destroy: () => void;
 };
 
@@ -77,6 +79,9 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
   const weak = painter?.weak ?? false;
   let quality = weak ? 0.4 : 1;
   let lastView = "";
+  let cueAt = 0;
+  let cueSeen = 1;
+  let stoppedAt = 0;
   let behind: number | null = null;
   let slow = 0;
   let leftTop = false;
@@ -436,6 +441,19 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
     e.style.transform = `translate(${clamp(q[0], 14, W - 150)}px,${q[1] - drop}px)`;
   }
 
+  /** The Scroll sign shows at the start, and comes back whenever the visitor stops on the way. */
+  function moveCue(h: HomeParts) {
+    if (Math.abs(sp - cueAt) > 0.004) {
+      cueAt = sp;
+      stoppedAt = now;
+    }
+    const wanted = sp < 0.06 || (sp < 6.9 && now - stoppedAt > 1.8);
+    cueSeen = clamp(cueSeen + (wanted ? 0.04 : -0.08));
+    if (!h.cue) return;
+    h.cue.style.opacity = String(cueSeen);
+    h.cue.style.visibility = cueSeen ? "visible" : "hidden";
+  }
+
   function moveWords(h: HomeParts, p: number) {
     h.pieces.forEach((list, i) => {
       const [a, b] = WINDOWS[i];
@@ -452,7 +470,7 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
       });
     });
     document.body.classList.toggle("end", sp > 6.95);
-    if (h.cue) h.cue.style.opacity = String(calm ? 0 : 1 - step(0.04, 0.2, p));
+    moveCue(h);
     moveMoney(h, clamp((p - 2.78) / 0.52) * 5);
     const fade = 1 - step(1.85, 2.05, p);
     const show = p > 1.4 && p < 2.2;
@@ -557,6 +575,12 @@ export function createStage(earth: HTMLCanvasElement, overlay: HTMLCanvasElement
   return {
     setReading(on) {
       reading = on;
+    },
+    next() {
+      const at = WINDOWS.map(([a, b], i) => (i === WINDOWS.length - 1 ? END : (a + b) / 2));
+      const to = at.find((v, i) => i > 0 && v > sp + 0.12) ?? END;
+      const top = (to / END) * (document.documentElement.scrollHeight - innerHeight);
+      scrollTo({ top, behavior: calm ? "auto" : "smooth" });
     },
     attachHome(root) {
       const get = (s: string) => root.querySelector<HTMLElement>(s);

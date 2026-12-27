@@ -132,7 +132,12 @@ export function Home() {
           </div>
         </section>
       </main>
-      <i className="cue" aria-hidden="true" />
+      <button type="button" className="cue" onClick={() => void stageReady.then((stage) => stage?.next())}>
+        Scroll
+        <svg width="14" height="18" viewBox="0 0 14 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M7 1.5v15M1.5 11 7 16.5 12.5 11" />
+        </svg>
+      </button>
     </div>
   );
 }
